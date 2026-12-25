@@ -41,6 +41,8 @@ func commands() []*command {
 			f.String("country", "", "names from this country, a two-letter `code` such as NL")
 			f.String("password", "", "`password` of the address (default: a generated one)")
 			f.String("self-destruct", "", "delete the address this `time` after its first email: 5m to 7d")
+			f.String("role", "", "`label` such as attacker or victim; -a finds the address by it")
+			f.String("project", "", "put it in this `project` of your account, made when it doesn't exist")
 			f.withJSON()
 		}},
 		{"code", "", "Print the newest verification code or confirmation link", runCode, func(f *flags) {
@@ -59,6 +61,7 @@ func commands() []*command {
 			f.withJSON()
 		}},
 		{"watch", "", "Show new mail as it arrives", runWatch, func(f *flags) {
+			f.String("project", "", "every address of this `project` of your account")
 			withFilters(f)
 			f.withAddress()
 			f.withJSON()
@@ -68,6 +71,7 @@ func commands() []*command {
 			f.String("search", "", "`text` in the sender, subject or +tag")
 			f.Bool("unread", false, "only unread mail")
 			f.Int("page", 1, "`page`, 50 emails each")
+			f.String("project", "", "every address of this `project` of your account")
 			withFilters(f)
 			f.withAddress()
 			f.withJSON()
@@ -75,6 +79,16 @@ func commands() []*command {
 		{"read", "[id]", "Show an email, the newest without an id", runRead, func(f *flags) {
 			f.Bool("html", false, "print the HTML")
 			f.Bool("raw", false, "print the source with all headers (.eml)")
+			f.withAddress()
+			f.withJSON()
+		}},
+		{"links", "[id]", "Show the links of an email and check their tokens", runLinks, func(f *flags) {
+			f.Bool("plain", false, "only the links, one per line")
+			f.withAddress()
+			f.withJSON()
+		}},
+		{"compare", "[id] [id]", "Compare the tokens of two emails, to see if they can be guessed", runCompare, func(f *flags) {
+			f.String("with", "", "the second email came to this saved `address`")
 			f.withAddress()
 			f.withJSON()
 		}},
@@ -99,6 +113,11 @@ func commands() []*command {
 		{"destroy", "[address]", "Delete an address and all its mail for good", runDestroy, func(f *flags) {
 			f.Bool("yes", false, "don't ask first")
 		}},
+		{"account", "[login|logout]", "Sign in to your KekMail account, or show it", runAccount, func(f *flags) {
+			f.Bool("number-stdin", false, "read the account number from standard input")
+			f.withJSON()
+		}},
+		{"projects", "", "List the projects of your account and their addresses", runProjects, func(f *flags) { f.withJSON() }},
 		{"domains", "", "List the domains you can use", runDomains, func(f *flags) { f.withJSON() }},
 	}
 }
@@ -133,11 +152,13 @@ type opened struct {
 	Password string `json:"password"`
 	Token    string `json:"token"`
 	Warning  string `json:"domain_warning"`
+
+	id, role, project string
 }
 
 func (a *app) save(m opened) error {
 	return a.store.Update(func(d *store.Data) {
-		d.Put(store.Mailbox{Address: m.Address, Password: m.Password, Token: m.Token, CreatedAt: time.Now().UTC().Truncate(time.Second)})
+		d.Put(store.Mailbox{Address: m.Address, Password: m.Password, Token: m.Token, ID: m.id, Role: m.role, Project: m.project, CreatedAt: time.Now().UTC().Truncate(time.Second)})
 	})
 }
 
@@ -207,14 +228,25 @@ func runNew(a *app, f *flags, args []string) error {
 		body["self_destruct_minutes"] = int(after.Minutes())
 	}
 	// Say so before the address exists, not after.
-	if _, err := a.store.Load(); err != nil {
-		return err
-	}
-	raw, _, err := a.client.Call(a.ctx, http.MethodPost, "/mailboxes", "", body)
+	data, err := a.store.Load()
 	if err != nil {
 		return err
 	}
-	var made opened
+	role, project := strings.TrimSpace(f.str("role")), strings.TrimSpace(f.str("project"))
+	if len([]rune(role)) > 20 {
+		return usageError{"a role has at most 20 characters"}
+	}
+	var raw json.RawMessage
+	var id string
+	if project != "" {
+		raw, id, project, err = a.newInProject(data, project, role, body)
+	} else {
+		raw, _, err = a.client.Call(a.ctx, http.MethodPost, "/mailboxes", "", body)
+	}
+	if err != nil {
+		return err
+	}
+	made := opened{id: id, role: role, project: project}
 	if err := json.Unmarshal(raw, &made); err != nil {
 		return err
 	}
@@ -225,6 +257,12 @@ func runNew(a *app, f *flags, args []string) error {
 	}
 	if made.Warning != "" {
 		a.note("Note: %s", cleanLine(made.Warning))
+	}
+	if role != "" && project == "" {
+		// The web inbox shows it too. The address works without it.
+		if _, _, err := a.client.Call(a.ctx, http.MethodPost, "/mailbox/tag", made.Token, map[string]string{"tag": role}); err != nil {
+			a.note("The role is only saved on this computer: %s", cleanLine(err.Error()))
+		}
 	}
 	if f.json {
 		return a.printJSON(raw, false)
@@ -391,13 +429,13 @@ func runWatch(a *app, f *flags, args []string) error {
 	if err := maxArgs(args, 0); err != nil {
 		return err
 	}
-	s, err := a.open(f.address)
+	s, err := a.openOrProject(f)
 	if err != nil {
 		return err
 	}
 	return s.newMail(filters(f), 0, func() {
 		if a.outTTY {
-			a.note("Watching %s. Press Ctrl+C to stop.", s.address)
+			a.note("Watching %s. Press Ctrl+C to stop.", cleanLine(s.address))
 		}
 	}, func(m message) (bool, error) {
 		if f.json {
@@ -412,7 +450,11 @@ func runWatch(a *app, f *flags, args []string) error {
 		if m.Spam {
 			extra += "  [spam]"
 		}
-		_, err := fmt.Fprintf(a.out, "%s  %s  %s  %s%s\n", m.CreatedAt.Local().Format("15:04:05"), m.ID, m.from(), cleanLine(m.Subject), extra)
+		to := ""
+		if s.project != "" {
+			to = m.to() + "  "
+		}
+		_, err := fmt.Fprintf(a.out, "%s  %s  %s%s  %s%s\n", m.CreatedAt.Local().Format("15:04:05"), m.ID, to, m.from(), cleanLine(m.Subject), extra)
 		return false, err
 	})
 }
@@ -425,7 +467,7 @@ func runInbox(a *app, f *flags, args []string) error {
 	if !strings.Contains(" all inbox archive spam trash starred ", " "+folder+" ") {
 		return usageError{"--folder is all, inbox, archive, spam, trash or starred"}
 	}
-	s, err := a.open(f.address)
+	s, err := a.openOrProject(f)
 	if err != nil {
 		return err
 	}
@@ -466,7 +508,11 @@ func runInbox(a *app, f *flags, args []string) error {
 		if m.AttachmentCount > 0 {
 			subject += fmt.Sprintf(" (%d attached)", m.AttachmentCount)
 		}
-		fmt.Fprintf(table, "%s %s\t%s\t%s\t%s\t%s\n", mark, m.ID, m.CreatedAt.Local().Format("Jan 02 15:04"),
+		to := ""
+		if s.project != "" {
+			to = m.to() + "\t"
+		}
+		fmt.Fprintf(table, "%s %s\t%s\t%s%s\t%s\t%s\n", mark, m.ID, m.CreatedAt.Local().Format("Jan 02 15:04"), to,
 			shorten(cleanLine(m.FromAddress), 34), cleanLine(m.Code), subject)
 	}
 	return table.Flush()
@@ -700,10 +746,12 @@ func runList(a *app, f *flags, args []string) error {
 		Address  string `json:"address"`
 		Current  bool   `json:"current"`
 		Password string `json:"password,omitempty"`
+		Role     string `json:"role,omitempty"`
+		Project  string `json:"project,omitempty"`
 	}
 	list := []item{}
 	for _, m := range data.Mailboxes {
-		i := item{Address: m.Address, Current: m.Address == data.Current}
+		i := item{Address: m.Address, Current: m.Address == data.Current, Role: m.Role, Project: m.Project}
 		if f.on("passwords") {
 			i.Password = m.Password
 		}
@@ -720,7 +768,7 @@ func runList(a *app, f *flags, args []string) error {
 		if i.Current {
 			mark = "*"
 		}
-		fmt.Fprintln(a.out, strings.TrimRight(mark+" "+cleanLine(i.Address)+"  "+cleanLine(i.Password), " "))
+		fmt.Fprintln(a.out, strings.TrimRight(mark+" "+cleanLine(i.Address)+label(i.Role, i.Project)+"  "+cleanLine(i.Password), " "))
 	}
 	return nil
 }
@@ -729,15 +777,11 @@ func runUse(a *app, _ *flags, args []string) error {
 	if len(args) != 1 {
 		return usageError{"which address? See: kekmail list"}
 	}
-	data, err := a.store.Load()
+	s, err := a.open(args[0])
 	if err != nil {
 		return err
 	}
-	m, err := data.Find(args[0])
-	if err != nil {
-		return err
-	}
-	address := m.Address
+	address := s.address
 	if err := a.store.Update(func(d *store.Data) { d.Current = address }); err != nil {
 		return err
 	}
@@ -810,6 +854,10 @@ func runForget(a *app, _ *flags, args []string) error {
 	}
 	if err := a.store.Update(func(d *store.Data) { d.Remove(s.address) }); err != nil {
 		return err
+	}
+	if s.password == "" {
+		a.note("Removed %s from this computer. It is still in your account.", s.address)
+		return nil
 	}
 	a.note("Removed %s from this computer. It keeps receiving mail. Its password was: %s", s.address, cleanLine(s.password))
 	return nil

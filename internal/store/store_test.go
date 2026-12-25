@@ -53,3 +53,25 @@ func TestFindAndRemove(t *testing.T) {
 		t.Errorf("current is %q", d.Current)
 	}
 }
+
+func TestFindByRole(t *testing.T) {
+	d := &Data{}
+	d.Put(Mailbox{Address: "a@kekmail.com", Role: "Attacker", Project: "One"})
+	d.Put(Mailbox{Address: "b@kekmail.com", Role: "Victim", Project: "One"})
+	d.Put(Mailbox{Address: "c@kekmail.com", Role: "Attacker", Project: "Two"})
+	// The current address is in Two, which has no victim: never take the one of another project.
+	if m, err := d.Find("victim"); err == nil {
+		t.Errorf("found %s", m.Address)
+	}
+	if m, err := d.Find("attacker"); err != nil || m.Address != "c@kekmail.com" {
+		t.Errorf("got %v, %v", m, err)
+	}
+	d.Current = "a@kekmail.com"
+	if m, err := d.Find("victim"); err != nil || m.Address != "b@kekmail.com" {
+		t.Errorf("got %v, %v", m, err)
+	}
+	d.Put(Mailbox{Address: "b@kekmail.com", Token: "new"})
+	if m := d.Get("b@kekmail.com"); m.Role != "Victim" || m.Token != "new" {
+		t.Errorf("a new token lost the role: %+v", m)
+	}
+}

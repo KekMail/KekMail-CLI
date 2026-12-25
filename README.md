@@ -18,13 +18,15 @@
 </p>
 
 Make a disposable email address, sign up somewhere, and get the verification code without
-leaving your terminal. It's free, with **no account and no API key**.
+leaving your terminal. It's free, with **no API key and no account needed**.
 
 - ⚡ **Live:** codes show up the moment the email arrives
 - 🎯 **Just the code:** `kekmail code --wait` prints the code or confirmation link, nothing else
 - 👥 **Many addresses:** keep several and switch between them
 - 🕵️ **Spot leaks:** give every site its own `name+site@` address
 - 🔍 **Full source:** see raw emails with all their headers
+- 🔑 **Check tokens:** see whether reset links and codes can be guessed
+- 📁 **Projects:** an attacker and a victim per target, kept together in a free account
 - 🤖 **Made for scripts:** JSON output and fixed exit codes
 
 ## Install
@@ -92,6 +94,8 @@ $ kekmail code --wait
 | `kekmail watch` | Show new mail as it arrives |
 | `kekmail inbox` | List your mail |
 | `kekmail read [id]` | Show an email: as text, `--html`, or `--raw` with all headers |
+| `kekmail links [id]` | Show every link of an email and check its tokens; `--plain` for only the links |
+| `kekmail compare [id] [id]` | Compare the tokens of two emails, to see if they can be guessed |
 | `kekmail download [id]` | Save the attachments of an email |
 | `kekmail delete <id>...` | Move emails to the trash |
 
@@ -108,18 +112,55 @@ $ kekmail code --wait
 | `kekmail destroy [address]` | Delete an address and all its mail for good |
 | `kekmail domains` | List the domains you can use |
 
+**📁 Account and projects** (optional)
+
+| Command | What it does |
+|---|---|
+| `kekmail account login` | Sign in to your free KekMail account with its 16-digit number |
+| `kekmail projects` | List your projects and their addresses |
+| `kekmail new --project <name> --role <label>` | Make an address in a project, with a label such as `victim` |
+| `kekmail watch --project <name>` | Show new mail of a whole project. `inbox` takes it too |
+| `kekmail account logout` | Sign out on this computer |
+
 `kekmail help <command>` shows all options. Add `-a <address>` to use another saved address for
-one command; its first letters are enough.
+one command; its first letters or its role are enough.
 
 ## Recipes
 
 **Two accounts, for testing access control**
 
 ```sh
-ATTACKER=$(kekmail new)
-VICTIM=$(kekmail new)
-kekmail code --wait -a "$VICTIM"
+kekmail new --role attacker
+kekmail new --role victim
+kekmail code --wait -a victim
 ```
+
+**Can a password reset token be guessed?**
+
+Request a reset for both accounts, then compare the two emails:
+
+```console
+$ kekmail compare -a attacker --with victim
+site.example/reset?token  [WEAK]
+  5f3a9c1200a1
+  5f3a9c1200a7
+    The second value is 6 higher than the first: it looks like a counter.
+```
+
+Without ids it takes the newest email of each address. Only test sites you have permission to test.
+
+**One project per target**
+
+Create a free account in the [web inbox](https://inbox.kekmail.com), then:
+
+```sh
+kekmail account login
+kekmail new --project shop.example --role attacker
+kekmail new --project shop.example --role victim
+kekmail watch --project shop.example
+```
+
+The project is also in the web inbox, and on every computer where you sign in.
 
 **Open the confirmation link of one site**
 
@@ -174,6 +215,7 @@ before you ran it (`--max-age`).
 | `KEKMAIL_ADDRESS` | The saved address to use |
 | `KEKMAIL_TOKEN` | Use this mailbox token, without anything saved. For CI |
 | `KEKMAIL_PASSWORD` | The password for `kekmail login` |
+| `KEKMAIL_ACCOUNT` | The account number for `kekmail account login` |
 | `KEKMAIL_CONFIG_DIR` | Where addresses are saved |
 
 </details>
@@ -188,8 +230,8 @@ before you ran it (`--max-age`).
 - **Private.** The CLI talks only to `api.kekmail.com` and has no tracking.
 - **Safe to read.** Text in emails is cleaned before it is printed, so an email can't send commands
   to your terminal. `--raw` and `--html` give the exact bytes when you save them to a file or pipe.
-- **Saved on your computer.** Addresses and passwords are in `mailboxes.json` in your configuration
-  folder (`~/.config/kekmail` on Linux). Anyone with that file can read your mail.
+- **Saved on your computer.** Addresses, passwords and your account sign-in are in `mailboxes.json` in
+  your configuration folder (`~/.config/kekmail` on Linux). Anyone with that file can read your mail.
 - **Limit.** 30 new addresses an hour per connection.
 
 ## More KekMail

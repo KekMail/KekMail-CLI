@@ -20,13 +20,16 @@ const (
 	streamRetry       = 5 * time.Second
 )
 
-// session is one opened address.
+// session is one opened address, or all addresses of a project (project is its id, token the account's).
 type session struct {
+	project  string
 	app      *app
 	address  string
 	token    string
 	password string
 	saved    bool
+	id       string // of an account address
+	account  string // the account token that can open it again
 }
 
 // open finds the address a command is about: KEKMAIL_TOKEN, --address, KEKMAIL_ADDRESS or the current one.
@@ -48,19 +51,32 @@ func (a *app) open(name string) (*session, error) {
 		return nil, errors.New("you have no address yet. Make one with: kekmail new")
 	}
 	m, err := data.Find(name)
+	if errors.Is(err, store.ErrUnknown) && data.Account != nil {
+		m, err = a.openFromAccount(data, name)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &session{app: a, address: m.Address, token: m.Token, password: m.Password, saved: true}, nil
+	s := &session{app: a, address: m.Address, token: m.Token, password: m.Password, saved: true, id: m.ID}
+	if data.Account != nil {
+		s.account = data.Account.Token
+	}
+	return s, nil
 }
 
 // signedIn runs call, and once more with a fresh token when the old one stopped working.
 func (s *session) signedIn(call func() error) error {
 	err := call()
-	if !api.Unauthorized(err) || !s.saved || s.password == "" {
+	if !api.Unauthorized(err) || !s.saved || (s.password == "" && (s.id == "" || s.account == "")) {
 		return err
 	}
-	raw, _, signInErr := s.app.client.Call(s.app.ctx, http.MethodPost, "/token", "", map[string]string{"address": s.address, "password": s.password})
+	var raw json.RawMessage
+	var signInErr error
+	if s.password != "" {
+		raw, _, signInErr = s.app.client.Call(s.app.ctx, http.MethodPost, "/token", "", map[string]string{"address": s.address, "password": s.password})
+	} else {
+		raw, _, signInErr = s.app.client.Call(s.app.ctx, http.MethodPost, "/account/mailboxes/"+s.id+"/open", s.account, nil)
+	}
 	if signInErr != nil {
 		if api.Unauthorized(signInErr) {
 			return errors.New(s.address + " can't be opened any more: it was deleted, released or got another password")
@@ -82,9 +98,9 @@ func (s *session) signedIn(call func() error) error {
 	return call()
 }
 
-func (s *session) call(method, path string, body any) (raw json.RawMessage, now time.Time, err error) {
+func (s *session) call(method, path string, body any, headers ...string) (raw json.RawMessage, now time.Time, err error) {
 	err = s.signedIn(func() error {
-		raw, now, err = s.app.client.Call(s.app.ctx, method, path, s.token, body)
+		raw, now, err = s.app.client.Call(s.app.ctx, method, path, s.token, body, headers...)
 		return err
 	})
 	return raw, now, err
@@ -103,6 +119,8 @@ type message struct {
 	PlusTag         string    `json:"plus_tag"`
 	CreatedAt       time.Time `json:"created_at"`
 	AttachmentCount int       `json:"attachment_count"`
+	Address         string    `json:"address"`     // with an account or project
+	Role            string    `json:"mailbox_tag"` // the same
 	TextBody        string    `json:"text_body"`
 	HTMLBody        string    `json:"html_body"`
 	Attachments     []struct {
@@ -123,7 +141,15 @@ func (m message) from() string {
 
 // list returns one page of messages, newest first, and the server's time.
 func (s *session) list(query url.Values) ([]message, time.Time, error) {
-	raw, now, err := s.call(http.MethodGet, "/messages?"+query.Encode(), nil)
+	path := "/messages?"
+	if s.project != "" {
+		path = "/account/messages?"
+		query.Set("project_id", s.project)
+		if query.Get("folder") == "" {
+			query.Set("folder", "all")
+		}
+	}
+	raw, now, err := s.call(http.MethodGet, path+query.Encode(), nil)
 	if err != nil {
 		return nil, now, err
 	}
@@ -241,7 +267,7 @@ func (s *session) listen(stop <-chan struct{}, live chan bool, signal func()) {
 	token := s.token
 	for ctx.Err() == nil {
 		connected := false
-		err := s.app.client.Listen(ctx, token, func() { connected = true; report(true) }, signal)
+		err := s.app.client.Listen(ctx, token, s.project != "", func() { connected = true; report(true) }, signal)
 		if connected {
 			report(false)
 		}

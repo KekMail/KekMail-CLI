@@ -24,6 +24,10 @@ type Mailbox struct {
 	Password  string    `json:"password,omitempty"`
 	Token     string    `json:"token"`
 	CreatedAt time.Time `json:"created_at"`
+	// ID is set for an address of the account, which can open it again without its password.
+	ID      string `json:"mailbox_id,omitempty"`
+	Role    string `json:"role,omitempty"`
+	Project string `json:"project,omitempty"`
 	// Used holds the ids of emails whose code was printed, so "code --wait" gives each code once.
 	Used []string `json:"used,omitempty"`
 }
@@ -41,9 +45,16 @@ func (m *Mailbox) MarkUsed(id string) {
 	}
 }
 
+// Account is the KekMail account this computer is signed in to.
+type Account struct {
+	Token string `json:"token"`
+	Last4 string `json:"number_last4"`
+}
+
 // Data is the content of the file.
 type Data struct {
 	Current   string    `json:"current"`
+	Account   *Account  `json:"account,omitempty"`
 	Mailboxes []Mailbox `json:"mailboxes"`
 }
 
@@ -57,10 +68,36 @@ func (d *Data) Get(address string) *Mailbox {
 	return nil
 }
 
-// Find returns the address that is or starts with name.
+// ErrUnknown says that no saved address has this name.
+var ErrUnknown = errors.New("isn't saved on this computer")
+
+// withRole returns the address with this role, never one of another project than the current address.
+func (d *Data) withRole(role string) *Mailbox {
+	project := ""
+	if current := d.Get(d.Current); current != nil {
+		project = current.Project
+	}
+	var found *Mailbox
+	for i := range d.Mailboxes {
+		m := &d.Mailboxes[i]
+		if m.Role == "" || !strings.EqualFold(m.Role, role) || (project != "" && m.Project != project) {
+			continue
+		}
+		if found != nil {
+			return nil
+		}
+		found = m
+	}
+	return found
+}
+
+// Find returns the address that is or starts with name, or that has it as its role.
 func (d *Data) Find(name string) (*Mailbox, error) {
 	if exact := d.Get(name); exact != nil {
 		return exact, nil
+	}
+	if found := d.withRole(name); found != nil {
+		return found, nil
 	}
 	var found *Mailbox
 	for i := range d.Mailboxes {
@@ -72,7 +109,7 @@ func (d *Data) Find(name string) (*Mailbox, error) {
 		}
 	}
 	if found == nil {
-		return nil, fmt.Errorf("%q isn't saved on this computer. Use: kekmail login %s", name, name)
+		return nil, fmt.Errorf("%q %w. Use: kekmail login %s", name, ErrUnknown, name)
 	}
 	return found, nil
 }
@@ -81,6 +118,10 @@ func (d *Data) Find(name string) (*Mailbox, error) {
 func (d *Data) Put(m Mailbox) {
 	if old := d.Get(m.Address); old != nil {
 		m.CreatedAt, m.Used = old.CreatedAt, old.Used
+		// Opened with its password, it is still the same address of the account.
+		if m.ID == "" {
+			m.ID, m.Role, m.Project = old.ID, old.Role, old.Project
+		}
 		*old = m
 	} else {
 		d.Mailboxes = append(d.Mailboxes, m)

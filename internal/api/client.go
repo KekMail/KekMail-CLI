@@ -69,7 +69,7 @@ func New(base, userAgent string) (*Client, error) {
 	return &Client{Base: strings.TrimRight(base, "/"), UserAgent: userAgent, http: &http.Client{}}, nil
 }
 
-func (c *Client) send(ctx context.Context, method, path, token string, body any) (*http.Response, error) {
+func (c *Client) send(ctx context.Context, method, path, token string, body any, headers ...string) (*http.Response, error) {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -88,6 +88,9 @@ func (c *Client) send(ctx context.Context, method, path, token string, body any)
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
@@ -110,11 +113,12 @@ func refusal(res *http.Response) error {
 	return &Error{Status: res.StatusCode, Message: reply.Error}
 }
 
-// Call sends a request and returns the "data" of the answer, and the server's time.
-func (c *Client) Call(ctx context.Context, method, path, token string, body any) (json.RawMessage, time.Time, error) {
+// Call sends a request and returns the "data" of the answer, and the server's time. headers are
+// extra names and values, in pairs.
+func (c *Client) Call(ctx context.Context, method, path, token string, body any, headers ...string) (json.RawMessage, time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	res, err := c.send(ctx, method, path, token, body)
+	res, err := c.send(ctx, method, path, token, body, headers...)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -154,16 +158,20 @@ func (c *Client) Download(ctx context.Context, path, token string, w io.Writer) 
 	return err
 }
 
-// Listen follows the live stream of an address until it breaks. It calls connected once, and
-// arrived for each new email.
-func (c *Client) Listen(ctx context.Context, token string, connected, arrived func()) error {
+// Listen follows the live stream of an address, or of all addresses of an account, until it breaks.
+// It calls connected once, and arrived for each new email.
+func (c *Client) Listen(ctx context.Context, token string, account bool, connected, arrived func()) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watchdog := time.AfterFunc(streamSilence, cancel)
 	defer watchdog.Stop()
 
 	// The stream takes its token in the URL, like EventSource in a browser.
-	res, err := c.send(ctx, http.MethodGet, "/events?token="+url.QueryEscape(token), "", nil)
+	name := "token"
+	if account {
+		name = "account_token"
+	}
+	res, err := c.send(ctx, http.MethodGet, "/events?"+name+"="+url.QueryEscape(token), "", nil)
 	if err != nil {
 		return err
 	}

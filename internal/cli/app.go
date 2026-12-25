@@ -261,7 +261,7 @@ Options of a command: kekmail help <command>
 }
 
 func (a *app) commandHelp(c *command) {
-	fmt.Fprintf(a.out, "%s.\n\nUsage: kekmail %s\n", c.summary, strings.TrimSpace(c.name+" "+c.args+" [options]"))
+	fmt.Fprintf(a.out, "%s.\n\nUsage: kekmail %s\n", c.summary, strings.Join(strings.Fields(c.name+" "+c.args+" [options]"), " "))
 	first := true
 	newFlags(c).VisitAll(func(option *flag.Flag) {
 		if option.Usage == "" {
