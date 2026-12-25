@@ -1,15 +1,31 @@
-# KekMail CLI
+<p align="center">
+  <a href="https://kekmail.com"><img src=".github/assets/banner.webp" alt="KekMail: temporary email in your terminal. kekmail new makes an address, kekmail code --wait prints the verification code." width="100%"></a>
+</p>
 
-Temporary email in your terminal. Make a disposable address, sign up somewhere, get the
-verification code. No account and no API key. This is the official command-line client of
-[KekMail](https://kekmail.com).
+<p align="center">
+  <a href="https://github.com/KekMail/KekMail-CLI/releases/latest"><img src="https://img.shields.io/github/v/release/KekMail/KekMail-CLI?style=flat-square&color=741AE8&label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-741AE8?style=flat-square" alt="Linux, macOS and Windows">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-741AE8?style=flat-square" alt="MIT license"></a>
+</p>
 
-```console
-$ kekmail new
-anna.dewit@kekmail.com
-$ kekmail code --wait
-482913
-```
+<p align="center">
+  <a href="#install"><b>Install</b></a> &nbsp;·&nbsp;
+  <a href="#get-a-code-in-10-seconds"><b>Quick start</b></a> &nbsp;·&nbsp;
+  <a href="#commands"><b>Commands</b></a> &nbsp;·&nbsp;
+  <a href="#recipes"><b>Recipes</b></a> &nbsp;·&nbsp;
+  <a href="#scripts-and-ci"><b>Scripts</b></a> &nbsp;·&nbsp;
+  <a href="https://kekmail.com"><b>kekmail.com</b></a>
+</p>
+
+Make a disposable email address, sign up somewhere, and get the verification code without
+leaving your terminal. It's free, with **no account and no API key**.
+
+- ⚡ **Live:** codes show up the moment the email arrives
+- 🎯 **Just the code:** `kekmail code --wait` prints the code or confirmation link, nothing else
+- 👥 **Many addresses:** keep several and switch between them
+- 🕵️ **Spot leaks:** give every site its own `name+site@` address
+- 🔍 **Full source:** see raw emails with all their headers
+- 🤖 **Made for scripts:** JSON output and fixed exit codes
 
 ## Install
 
@@ -19,11 +35,15 @@ $ kekmail code --wait
 curl -fsSL https://raw.githubusercontent.com/KekMail/KekMail-CLI/main/install.sh | sh
 ```
 
-It checks the download's SHA-256 checksum and puts `kekmail` in `~/.local/bin`. Set
-`KEKMAIL_INSTALL_DIR` for another folder.
+**Windows and manual downloads**
 
-**Windows:** download the `.zip` from the [latest release](https://github.com/KekMail/KekMail-CLI/releases/latest)
-and put `kekmail.exe` in a folder that is in your `PATH`.
+| System | Download |
+|---|---|
+| 🪟 Windows | [Most PCs](https://github.com/KekMail/KekMail-CLI/releases/latest/download/kekmail_windows_amd64.zip) · [ARM](https://github.com/KekMail/KekMail-CLI/releases/latest/download/kekmail_windows_arm64.zip) |
+| 🍎 macOS | [Apple silicon (M1 or newer)](https://github.com/KekMail/KekMail-CLI/releases/latest/download/kekmail_darwin_arm64.tar.gz) · [Intel](https://github.com/KekMail/KekMail-CLI/releases/latest/download/kekmail_darwin_amd64.tar.gz) |
+| 🐧 Linux | [x86-64](https://github.com/KekMail/KekMail-CLI/releases/latest/download/kekmail_linux_amd64.tar.gz) · [ARM64](https://github.com/KekMail/KekMail-CLI/releases/latest/download/kekmail_linux_arm64.tar.gz) |
+
+Extract the file and put `kekmail` (`kekmail.exe` on Windows) in a folder that is in your `PATH`.
 
 **With Go 1.26 or newer**
 
@@ -31,33 +51,69 @@ and put `kekmail.exe` in a folder that is in your `PATH`.
 go install github.com/KekMail/KekMail-CLI/cmd/kekmail@latest
 ```
 
-Releases are built on GitHub Actions. To check that a download comes from this source code:
-`gh attestation verify kekmail_linux_amd64.tar.gz --repo KekMail/KekMail-CLI`
+<details>
+<summary><b>Is the download safe?</b></summary>
+<br>
+
+The install script checks the SHA-256 checksum and puts `kekmail` in `~/.local/bin`. Set
+`KEKMAIL_INSTALL_DIR` for another folder.
+
+Releases are built from this source code on GitHub Actions. To check that yourself:
+
+```sh
+gh attestation verify kekmail_linux_amd64.tar.gz --repo KekMail/KekMail-CLI
+```
+
+The Windows program isn't signed with a paid certificate, so Windows may warn about an unknown
+publisher.
+
+</details>
+
+## Get a code in 10 seconds
+
+```console
+$ kekmail new
+anna.dewit@kekmail.com
+
+# sign up somewhere with that address, then:
+
+$ kekmail code --wait
+482913
+```
 
 ## Commands
 
+**📬 Mail**
+
 | Command | What it does |
 |---|---|
-| `kekmail new [name]` | Make a new address and use it |
-| `kekmail code [--wait]` | Print the newest verification code or confirmation link |
+| `kekmail code --wait` | Wait for the verification code or confirmation link and print it |
 | `kekmail wait` | Wait for the next email and show it |
 | `kekmail watch` | Show new mail as it arrives |
 | `kekmail inbox` | List your mail |
 | `kekmail read [id]` | Show an email: as text, `--html`, or `--raw` with all headers |
 | `kekmail download [id]` | Save the attachments of an email |
 | `kekmail delete <id>...` | Move emails to the trash |
+
+**🏷️ Addresses**
+
+| Command | What it does |
+|---|---|
+| `kekmail new [name]` | Make a new address and use it |
 | `kekmail address [--tag shop]` | Print the current address, or its `name+shop@` variant |
-| `kekmail list`, `kekmail use <address>` | See your saved addresses and switch between them |
+| `kekmail list` | List your saved addresses |
+| `kekmail use <address>` | Switch to another saved address |
 | `kekmail login <address>` | Open an address you already have |
-| `kekmail forget`, `kekmail destroy` | Remove an address from this computer, or delete it for good |
+| `kekmail forget [address]` | Remove an address from this computer only |
+| `kekmail destroy [address]` | Delete an address and all its mail for good |
 | `kekmail domains` | List the domains you can use |
 
-`kekmail help <command>` shows the options. `-a <address>` uses another saved address for one
-command; its first letters are enough.
+`kekmail help <command>` shows all options. Add `-a <address>` to use another saved address for
+one command; its first letters are enough.
 
-## Examples
+## Recipes
 
-Two accounts, for testing access control:
+**Two accounts, for testing access control**
 
 ```sh
 ATTACKER=$(kekmail new)
@@ -65,44 +121,53 @@ VICTIM=$(kekmail new)
 kekmail code --wait -a "$VICTIM"
 ```
 
-Open the confirmation link of one site:
+**Open the confirmation link of one site**
 
 ```sh
 curl -L "$(kekmail code --wait --link --from example.com)"
 ```
 
-An address per site, to see later who leaked it:
+**One address per site, to see later who leaked it**
 
 ```sh
 kekmail address --tag example
 ```
 
-Every email as one line of JSON:
+**Follow new mail as JSON**
 
 ```sh
 kekmail watch --json | jq -r '[.from_address, .subject, .code] | @tsv'
 ```
 
-The whole source of the newest email, with headers:
+**Save the newest email with all its headers**
 
 ```sh
 kekmail read --raw > mail.eml
 ```
 
-## In scripts
+## Scripts and CI
 
 Results go to standard output, everything else to standard error. Most commands take `--json`.
+`kekmail code --wait` prints each code once, and also takes a code that arrived up to 15 minutes
+before you ran it (`--max-age`).
 
-| Exit code | Meaning |
+<details>
+<summary><b>Exit codes</b></summary>
+<br>
+
+| Code | Meaning |
 |---|---|
-| 0 | It worked |
-| 1 | An error: no connection, or KekMail refused it |
-| 2 | Wrong command or option |
-| 3 | No such email (yet), or the wait timed out |
-| 130 | Stopped with Ctrl+C |
+| `0` | It worked |
+| `1` | An error: no connection, or KekMail refused it |
+| `2` | Wrong command or option |
+| `3` | No such email (yet), or the wait timed out |
+| `130` | Stopped with Ctrl+C |
 
-`kekmail code --wait` prints each code once. It also takes a code that arrived up to 15 minutes
-before you ran it (`--max-age`), so it doesn't matter if the email was faster than you.
+</details>
+
+<details>
+<summary><b>Environment variables</b></summary>
+<br>
 
 | Variable | Use |
 |---|---|
@@ -111,25 +176,37 @@ before you ran it (`--max-age`), so it doesn't matter if the email was faster th
 | `KEKMAIL_PASSWORD` | The password for `kekmail login` |
 | `KEKMAIL_CONFIG_DIR` | Where addresses are saved |
 
+</details>
+
 ## Good to know
 
-- Addresses, passwords and tokens are saved in `mailboxes.json` in your configuration folder
-  (`~/.config/kekmail` on Linux), readable only by you. Anyone with that file can read your mail.
-- KekMail only receives mail. An address nobody uses for 30 days is released: its old mail is
-  deleted and anyone can create it again. Don't use one for an account you want to keep.
-- Text in emails is cleaned before it is printed, so an email can't send commands to your
-  terminal. `--raw` and `--html` give the exact bytes when you save them to a file or a pipe.
-- The CLI talks only to `api.kekmail.com`, and has no tracking.
-- You can make 30 addresses an hour per connection.
+> [!IMPORTANT]
+> An address nobody uses for 30 days is released: its old mail is deleted and anyone can create it
+> again. Don't use one for an account you want to keep.
 
-## Development
+- **Receive only.** KekMail never sends mail.
+- **Private.** The CLI talks only to `api.kekmail.com` and has no tracking.
+- **Safe to read.** Text in emails is cleaned before it is printed, so an email can't send commands
+  to your terminal. `--raw` and `--html` give the exact bytes when you save them to a file or pipe.
+- **Saved on your computer.** Addresses and passwords are in `mailboxes.json` in your configuration
+  folder (`~/.config/kekmail` on Linux). Anyone with that file can read your mail.
+- **Limit.** 30 new addresses an hour per connection.
+
+## More KekMail
+
+[Web inbox](https://inbox.kekmail.com) · [Chrome extension](https://kekmail.com/api-docs#chrome-extension) ·
+[Telegram bot](https://t.me/KekMail_bot) · [REST API](https://kekmail.com/api-docs) ·
+[MCP server for AI assistants](https://kekmail.com/api-docs#mcp)
+
+## Contributing
+
+Found a bug or missing something? [Open an issue](https://github.com/KekMail/KekMail-CLI/issues).
 
 ```sh
 go test ./...
 go run ./cmd/kekmail help
 ```
 
-It uses the public [REST API](https://kekmail.com/api-docs). To release, push a tag such as
-`v1.2.3`: GitHub Actions tests, builds and publishes it.
+Pushing a tag such as `v1.2.3` tests, builds and publishes a release.
 
-[MIT license](LICENSE)
+<p align="center"><sub>Released under the <a href="LICENSE">MIT license</a> · Made by <a href="https://kekmail.com">KekMail</a></sub></p>
